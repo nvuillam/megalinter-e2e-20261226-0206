@@ -9,7 +9,14 @@ import threading
 from urllib.parse import unquote, urlsplit
 
 from common import FAIL
-from reporters import HOST, HTTP_PORT, create_certificate, docker_lint, start
+from reporters import (
+    HOST,
+    HTTP_PORT,
+    create_certificate,
+    docker_gateway,
+    docker_lint,
+    start,
+)
 
 BASE = f"http://{HOST}:{HTTP_PORT}"
 BITBUCKET_HOST = "api.bitbucket.org"
@@ -77,7 +84,7 @@ class ForgeHandler(http.server.BaseHTTPRequestHandler):
 def route(method, path, data):
     for prefix, answer in ROUTES.items():
         if path.startswith(prefix):
-            return answer(method, path[len(prefix) :], data)
+            return answer(method, path.removeprefix(prefix), data)
     return 404, {"message": f"unknown path {path}"}
 
 
@@ -216,7 +223,7 @@ def run(context):
         return
     tls, bundle = create_certificate(context, (HOST, BITBUCKET_HOST))
     start(ForgeHandler, HTTP_PORT)
-    start(ForgeHandler, 443, tls)
+    start(ForgeHandler, 443, tls, docker_gateway(context))
 
     # DEBUG displays the most: a token must not be there either
     def lint(name, variables, linters=RUFF_ONLY, **options):
@@ -316,7 +323,8 @@ def llm_providers(context, lint):
         )
 
 
-# A formatter displays the lines it wants to change, with the secrets they contain
+# A formatter displays the lines it wants to change, with the secrets they contain. Its
+# problems are warnings, not sent by default
 def llm_secrets(context, lint):
     FORGE.reset()
     # Only the shape of a GitHub token, never the same: nothing to report in this repository
@@ -325,6 +333,7 @@ def llm_secrets(context, lint):
         "llm-secrets",
         {
             "LLM_ADVISOR_ENABLED": "true",
+            "LLM_ADVISOR_LEVEL": "WARNING",
             "LLM_PROVIDER": "mistral",
             "MISTRAL_API_KEY": SECRET,
             "MISTRAL_BASE_URL": f"{BASE}/llm/v1",

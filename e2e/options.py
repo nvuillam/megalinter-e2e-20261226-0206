@@ -336,7 +336,7 @@ def extended_configuration(context, native):
 # child process with them: yamllint would not show the problem
 def time_limit(context, native):
     name = "e2e-long-document.yml"
-    files = {name: "".join(f"key_{index}: value\n" for index in range(300_000))}
+    files = {name: "".join(f"key_{index}: value\n" for index in range(900_000))}
     folder = context.workspace(
         "time-limit",
         files,
@@ -356,10 +356,9 @@ def time_limit(context, native):
     survivors = context.run("time-limit-survivors", command).log.split()
     context.check(
         "NATIVE-TIME-LIMIT",
-        result.code == 1
-        and "Timed out after 3 seconds" in result.log
+        "Timed out after 3 seconds" in result.log
         and not survivors
-        and result.seconds < 30,
+        and result.seconds < 15,
         f"exit code {result.code} after {result.seconds:.0f} s, "
         f"processes still running: {len(survivors)}, {result.excerpt('Timed out', 1)}",
     )

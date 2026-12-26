@@ -138,9 +138,18 @@ class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
 
-def start(handler, port, tls=None):
+# Address of the runner for the containers
+def docker_gateway(context):
+    template = "{{(index .IPAM.Config 0).Gateway}}"
+    command = ["docker", "network", "inspect", "bridge", "--format", template]
+    return context.run("docker-gateway", command).log.strip()
+
+
+# A process of the runners of GitHub can already listen on port 443 of 127.0.0.2: this port
+# needs an exact address
+def start(handler, port, tls=None, address="0.0.0.0"):
     try:
-        server = Server(("0.0.0.0", port), handler)
+        server = Server((address, port), handler)
     except OSError as error:
         owner = subprocess.run(
             ["sudo", "ss", "-Hltnp", f"sport = :{port}"],
@@ -180,7 +189,7 @@ def create_certificate(context, names):
 def start_endpoints(context):
     tls, bundle = create_certificate(context, (HOST, "file.io"))
     start(HttpHandler, HTTP_PORT)
-    start(FileIoHandler, FILEIO_PORT, tls)
+    start(FileIoHandler, FILEIO_PORT, tls, docker_gateway(context))
     start(SmtpHandler, SMTP_PORT, tls)
     start(RedisHandler, REDIS_PORT)
     return bundle
