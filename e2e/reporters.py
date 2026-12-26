@@ -139,7 +139,16 @@ class Server(socketserver.ThreadingTCPServer):
 
 
 def start(handler, port, tls=None):
-    server = Server(("0.0.0.0", port), handler)
+    try:
+        server = Server(("0.0.0.0", port), handler)
+    except OSError as error:
+        owner = subprocess.run(
+            ["sudo", "ss", "-Hltnp", f"sport = :{port}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        raise RuntimeError(f"port {port}: {error}, used by {owner.strip()}") from error
     if tls:
         server.socket = tls.wrap_socket(server.socket, server_side=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()

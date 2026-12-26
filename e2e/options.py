@@ -331,15 +331,18 @@ def extended_configuration(context, native):
     )
 
 
-# yamllint needs much more than 3 seconds for this file: it must not go on after MegaLinter
+# prettier needs much more than 3 seconds for this file: it must not go on after MegaLinter.
+# On Windows, it is launched by a .cmd file. The .exe files of the Python linters stop their
+# child process with them: yamllint would not show the problem
 def time_limit(context, native):
     name = "e2e-long-document.yml"
-    files = {name: "".join(f"key_{index}: value\n" for index in range(500_000))}
+    files = {name: "".join(f"key_{index}: value\n" for index in range(300_000))}
     folder = context.workspace(
         "time-limit",
         files,
-        native_config("YAML_YAMLLINT_TIMEOUT_SECONDS: 3\n", (YAMLLINT,)),
+        native_config("YAML_PRETTIER_TIMEOUT_SECONDS: 3\n", ("YAML_PRETTIER",)),
     )
+    native.run("time-limit-installation", folder, "--install-linters", "YAML_PRETTIER")
     result = native.run("time-limit", folder, "--native")
     if os.name == "nt":
         script = (
