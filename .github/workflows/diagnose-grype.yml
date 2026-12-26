@@ -1,0 +1,26 @@
+name: diagnose-grype
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  grype:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        attempt: [1, 2]
+    steps:
+      - run: |
+          docker pull -q ghcr.io/oxsecurity/megalinter-only-repository_grype:beta
+          mkdir work && echo 'requests==2.0.0' > work/requirements.txt
+          cat > work/run.sh <<'S'
+          t() { s=$(date +%s.%N); "$@" > /tmp/out.log 2>&1; echo "$? $(echo "$(date +%s.%N) - $s" | awk '{print $1-$3}')s: $*"; }
+          nproc
+          t grype db update -vv
+          grep -iE "download|hydrat|index|import|verif|decompress|unarchiv|activat" /tmp/out.log | tail -30
+          du -sh ~/.cache/grype /root/.cache/grype 2>/dev/null
+          t grype dir:.
+          t env GRYPE_DB_AUTO_UPDATE=false GRYPE_DB_VALIDATE_AGE=false grype dir:.
+          curl -s https://grype.anchore.io/databases/v6/latest.json
+          S
+          docker run --rm -v "$PWD/work:/tmp/lint" -w /tmp/lint --entrypoint bash ghcr.io/oxsecurity/megalinter-only-repository_grype:beta run.sh
