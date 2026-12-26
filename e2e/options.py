@@ -64,9 +64,10 @@ def path_option(context):
 # One flag with several variables, and values holding a comma or an equal sign
 def env_option(context):
     folder = context.workspace("env", FILES)
-    lists = f"ENABLE_LINTERS={RUFF},{YAMLLINT},JSON_REPORTER=true"
+    several = "JSON_REPORTER=true,LOG_LEVEL=INFO"
+    lists = f"ENABLE_LINTERS={RUFF},{YAMLLINT}"
     arguments = "PYTHON_RUFF_ARGUMENTS=--line-length=99"
-    result = context.lint("env", folder, "-e", lists, "--env", arguments)
+    result = context.lint("env", folder, "-e", several, "-e", lists, "--env", arguments)
     _report, linters = read_report(folder)
     context.check(
         "OPTION-ENV",
@@ -319,6 +320,10 @@ def missing_linters(context, native):
         ("wrong", {}),
         ("install", {"NATIVE_OFFLINE": "true"}),
     ):
+        # An unknown value can install the linters: the next case needs an empty home again
+        if policy == "install":
+            shutil.rmtree(os.path.join(home, "linters"), ignore_errors=True)
+            shutil.rmtree(os.path.join(home, "cache"), ignore_errors=True)
         shutil.rmtree(os.path.join(folder, "megalinter-reports"), ignore_errors=True)
         result = context.run_runner(
             f"missing-{policy}",
@@ -389,6 +394,7 @@ def missing_runtime(context, native):
 
 def native_options(context, native):
     folder = context.workspace("native-options", FILES, native_config())
+    both = config(yaml_list("NATIVE_LINTERS", [RUFF]), [RUFF, YAMLLINT])
     elsewhere = os.path.dirname(folder)
     result = native.run(
         "native-path", elsewhere, "--native", "--path", "./native-options"
@@ -404,12 +410,14 @@ def native_options(context, native):
         result.code == 0 and files_number(folder) == 1,
         f"exit code {result.code}, ruff files: {files_number(folder)}",
     )
+    # Not in NATIVE_LINTERS: the option replaces the list
+    write_files(folder, {".mega-linter.yml": both})
     result = native.run("native-linter", folder, "--native", "--linter", YAMLLINT)
-    report = read_file(folder, "megalinter-reports/mega-linter-report.json")
+    linters = sorted(read_report(folder)[1])
     context.check(
         "NATIVE-LINTER",
-        "yamllint" in result.log and not crashed(result),
-        f"exit code {result.code}, report in the usual folder: {report != ''}",
+        linters == [YAMLLINT] and not crashed(result),
+        f"exit code {result.code}, linters {linters}",
     )
     result = native.run(
         "native-platform", folder, "--native", "--platform", "linux/amd64"
