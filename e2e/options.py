@@ -311,6 +311,26 @@ def results_cache(context, native):
     context.check("NATIVE-RESULTS-CACHE", not wrong, f"wrong exit codes: {wrong}")
 
 
+# The configuration of the linter does not change, the one it extends does
+def extended_configuration(context, native):
+    rules = "extends: default\nrules:\n  document-start: disable\n  line-length: {max: %d}\n"
+    files = {
+        "data.yml": f"name: {'long' * 20}\n",
+        ".yamllint.yml": "extends: rules/base.yml\n",
+        "rules/base.yml": rules % 200,
+    }
+    folder = context.workspace("extended", files, native_config("", (YAMLLINT,)))
+    wide = native.run("extended-wide", folder, "--native")
+    write_files(folder, {"rules/base.yml": rules % 40})
+    narrow = native.run("extended-narrow", folder, "--native")
+    context.check(
+        "NATIVE-EXTENDED-CONFIG",
+        wide.code == 0 and narrow.code == 1 and "line too long" in narrow.log,
+        f"exit code {wide.code}, then {narrow.code} with a stricter extended file, "
+        f"{narrow.excerpt('unchanged|too long', 2)}",
+    )
+
+
 def missing_linters(context, native):
     folder = context.workspace("missing", FILES, native_config())
     home = os.path.join(context.work_dir, "empty-home")
@@ -485,6 +505,7 @@ DOCKER_CASES = (
 NATIVE_CASES = (
     native_options,
     results_cache,
+    extended_configuration,
     missing_linters,
     linters_environment,
     home_with_real_name,
