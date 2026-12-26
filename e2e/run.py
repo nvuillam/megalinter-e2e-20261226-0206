@@ -15,6 +15,7 @@ SCENARIOS = {
     "edge-cases": "edge_cases",
     "native": "native_mode",
     "reporters": "reporters",
+    "merge-requests": "merge_requests",
     "performance": "performance",
     "hooks": "precommit_hooks",
     "custom-flavor": "custom_flavor",

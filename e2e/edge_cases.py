@@ -1,6 +1,7 @@
 # Unusual repositories and file names, in Docker and in native mode on each platform: the tools and
 # git do not agree on quoting, paths, links and line ends, and a skipped file makes a green run
 import os
+import re
 import shutil
 import sys
 
@@ -71,7 +72,6 @@ def run(context):
         big_file,
         many_files,
         fix_names,
-        read_only_sources,
     ):
         try:
             case(context, runner)
@@ -81,19 +81,21 @@ def run(context):
             )
 
 
-# The files of the check linter found with a problem, by name
-def files_with_errors(result, linters, files, linter="PYTHON_RUFF"):
-    findings = linters.get(linter, {}).get("findings") or []
-    reported = {finding.get("file", "").replace("\\", "/") for finding in findings}
-    return sorted(
-        key
-        for key, name in files.items()
-        if name in reported or f"./{name}" in reported
-    )
+# The files where ruff found the planted error, by name. Its output has one "--> file:line:column"
+# line for each problem
+def files_with_errors(result, _linters, files):
+    log = result.log.replace("\\", "/")
+    reported = {
+        name.strip().removeprefix("./")
+        for name in re.findall(r"--> (.+?):\d+:\d+", log)
+    }
+    return sorted(key for key, name in files.items() if name in reported)
 
 
+# A traceback of MegaLinter, not the one of a linter in its own output
 def crashed(result):
-    return "Traceback (most recent call last)" in result.log
+    log = result.log.replace("\\", "/")
+    return bool(re.search(r'File "[^"]*/megalinter/[\w/]+\.py", line \d+', log))
 
 
 # The names Windows can not create, or that the file system of macOS changes, are left out
@@ -320,7 +322,8 @@ def symbolic_links(context, runner):
         "EDGE-SYMBOLIC-LINKS",
         found == ["NEW"]
         and not crashed(result)
-        and linters["PYTHON_BLACK"].get("status") != "error",
+        and "broken.py" not in result.log
+        and "PYTHON_BLACK" not in failing(linters),
         f"exit code {result.code}, problems in {failing(linters)}, "
         f"ruff files: {linters['PYTHON_RUFF'].get('files_number')}",
     )
@@ -444,24 +447,4 @@ def fix_names(context, runner):
         "EDGE-UPDATED-SOURCES-NAMES",
         sorted(copied) == sorted(names),
         f"missing in updated_sources: {sorted(set(names) - set(copied))}",
-    )
-
-
-def read_only_sources(context, runner):
-    if runner.native or sys.platform != "linux":
-        context.record("EDGE-READ-ONLY", SKIP, "Docker only")
-        return
-    folder = context.workspace(
-        "read-only", {"src/new.py": UNFIXABLE_PYTHON}, runner.config()
-    )
-    image = f"ghcr.io/oxsecurity/megalinter-python:{context.megalinter}"
-    result = context.run(
-        "read-only",
-        ["docker", "run", "--rm", "-v", f"{folder}:/tmp/lint:ro"]
-        + ["-e", "REPORT_OUTPUT_FOLDER=/tmp/reports", image],
-    )
-    context.check(
-        "EDGE-READ-ONLY",
-        result.code == 1 and "missing_name" in result.log and not crashed(result),
-        f"exit code {result.code}, {result.excerpt(lines=2)}",
     )

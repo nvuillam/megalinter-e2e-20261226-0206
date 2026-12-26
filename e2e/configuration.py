@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 
 from common import FAIL, failing, read_file, read_report, write_files
 from demo import (
@@ -31,6 +32,7 @@ def run(context):
         report_names,
         report_files_off,
         no_report_folder,
+        workspace_folder,
         clear_report_folder,
         console,
         file_filters,
@@ -141,18 +143,43 @@ def report_files_off(context):
     case = lint(context, "files-off", extra, args=["--fix"])
     context.check(
         "CONF-REPORTS-OFF",
-        case.names() == ["mega-linter-report.json"],
+        # Configuration generated for a linter, that has to be in the report folder
+        set(case.names()) - {"betterleaks-config.toml"} == {"mega-linter-report.json"},
         f"only the JSON report is expected: {case.names()}",
     )
 
 
 def no_report_folder(context):
     case = lint(context, "no-reports", "REPORT_OUTPUT_FOLDER: none\n")
-    created = context.git(case.folder, "status", "--porcelain", "--ignored")
+    status = context.git(case.folder, "status", "--porcelain", "--ignored")
+    # The cache of ruff is written by ruff itself
+    created = [line for line in status.splitlines() if ".ruff_cache" not in line]
     context.check(
         "CONF-NO-REPORT-FOLDER",
-        case.code == 1 and created.strip() == "" and "missing_name" in case.log,
-        f"exit code {case.code}, files created: {created.split()}",
+        case.code == 1 and not created and "missing_name" in case.log,
+        f"exit code {case.code}, files created: {created}",
+    )
+
+
+# A folder of the repository, as in a monorepo
+def workspace_folder(context):
+    files = {f"services/api/{name}": text for name, text in PYTHON_FILES.items()}
+    folder = context.workspace(
+        "workspace-folder",
+        {**files, "other.py": UNFIXABLE_PYTHON},
+        config(linters=RUFF_ONLY),
+    )
+    shutil.copy(
+        os.path.join(folder, ".mega-linter.yml"), os.path.join(folder, "services/api")
+    )
+    args = ["-e", "DEFAULT_WORKSPACE=services/api"]
+    result = context.lint("workspace-folder", folder, *args)
+    _report, linters = read_report(os.path.join(folder, "services", "api"), REPORTS)
+    files_number = linters.get("PYTHON_RUFF", {}).get("files_number")
+    context.check(
+        "CONF-WORKSPACE-FOLDER",
+        result.code == 1 and files_number == len(PYTHON_FILES),
+        f"exit code {result.code}, ruff files: {files_number}",
     )
 
 
