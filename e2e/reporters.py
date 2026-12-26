@@ -178,9 +178,15 @@ def start_endpoints(context):
 
 
 def docker_lint(
-    context, name, variables, bundle=None, hosts=("file.io",), linters=None
+    context,
+    name,
+    variables,
+    bundle=None,
+    hosts=("file.io",),
+    linters=None,
+    files=DEMO_FILES,
 ):
-    folder = context.workspace(name, DEMO_FILES, config(linters=linters))
+    folder = context.workspace(name, files, config(linters=linters))
     command = ["docker", "run", "--rm", "-v", f"{folder}:/tmp/lint"]
     if bundle:
         for host in (HOST, *hosts):
